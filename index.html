@@ -1,0 +1,103 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Monkey Chase VR</title>
+<meta name="claude:search" content="A VR chase game where you move by pushing with your arms. Escape three monsters, press buttons to open doors, and buy hats in the lobby shop.">
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#101820;color:#fff;font:15px system-ui;touch-action:none}#h{position:fixed;left:10px;right:10px;top:calc(8px + env(safe-area-inset-top,0px));text-shadow:0 1px 3px #000;pointer-events:none}#v{position:fixed;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));padding:12px 20px;font:700 16px system-ui}</style>
+<div id="h"></div><button id="v">Enter VR</button>
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+<script>
+const T=THREE,V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),R=new T.WebGLRenderer({antialias:true});
+R.setSize(innerWidth,innerHeight);R.xr.enabled=true;R.outputEncoding=T.sRGBEncoding;R.toneMapping=T.ACESFilmicToneMapping;document.body.append(R.domElement);
+const S=new T.Scene();S.background=new T.Color(0x101820);S.fog=new T.Fog(0x101820,12,48);
+const cam=new T.PerspectiveCamera(75,innerWidth/innerHeight,.05,100),rig=new T.Group();rig.add(cam);S.add(rig);
+S.add(new T.HemisphereLight(0xbfd4ff,0x403020,.9));
+const sun=new T.DirectionalLight(0xfff0d8,1.1);sun.position.set(5,12,6);S.add(sun);
+for(const[x,z,c]of[[0,6,0xffb366],[-5,-12,0x66aaff],[5,-33,0xff5544]]){const l=new T.PointLight(c,1.2,18);l.position.set(x,4,z);S.add(l)}
+function noise(base,amp){const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');for(let x=0;x<64;x+=2)for(let y=0;y<64;y+=2){const n=base+Math.random()*amp|0;g.fillStyle=`rgb(${n},${n},${n})`;g.fillRect(x,y,2,2)}const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(3,3);return t}
+const grain=noise(170,85),bump=noise(60,190);
+const M=(color,rough=.85,metal=0)=>new T.MeshStandardMaterial({color,roughness:rough,metalness:metal,map:metal?null:grain,bumpMap:bump,bumpScale:.03,roughnessMap:grain});
+function mesh(geo,mat,x,y,z,p=S){const m=new T.Mesh(geo,mat);m.position.set(x,y,z);p.add(m);return m}
+const box=(w,h,d,mat,x,y,z,p)=>mesh(new T.BoxGeometry(w,h,d),mat,x,y,z,p),ball=(r,mat,x,y,z,p)=>mesh(new T.SphereGeometry(r,14,10),mat,x,y,z,p);
+const solids=[];
+function solid(w,h,d,mat,x,y,z){const m=box(w,h,d,mat,x,y,z),b=new T.Box3().setFromObject(m);solids.push(b);return{m,b}}
+const stone=M(0x77756f),wood=M(0x8a5a30,.7),moss=M(0x394a32,.95),steel=M(0xc8ccd4,.25,.9),gold=M(0xffc540,.3,1),red=M(0xcc2222,.4),black=M(0x151515,.6),white=M(0xe8e8e8,.6);
+solid(16,1,12,wood,0,-.5,6);solid(24,1,44,moss,0,-.5,-22);
+solid(16,5,.5,stone,0,2.5,12);for(const s of[-1,1]){solid(.5,5,12,stone,s*8,2.5,6);solid(.5,5,44,stone,s*12,2.5,-22);solid(10.8,5,.5,stone,s*6.6,2.5,0);solid(10.8,5,.5,stone,s*6.6,2.5,-22)}
+solid(24,5,.5,stone,0,2.5,-44);
+for(const[x,z,h]of[[-6,-6,1],[-7,-7,2],[5,-9,1.4],[7,-15,2.6],[-4,-17,1.8],[0,-12,.8],[-8,-28,2.2],[6,-27,1],[0,-33,3],[-5,-38,1.3],[8,-37,2]])solid(1.6,h,1.6,wood,x,h/2,z);
+for(const x of[-9,9])for(const z of[-12,-32])solid(.8,5,.8,wood,x,2.5,z);
+function label(text,x,y,z,p=S,w=1.6){const c=document.createElement('canvas');c.width=512;c.height=128;const g=c.getContext('2d');g.fillStyle='#fff';g.font='bold 56px system-ui';g.textAlign='center';g.fillText(text,256,85);const s=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c)}));s.scale.set(w,w/4,1);s.position.set(x,y,z);p.add(s);return s}
+const buttons=[],doors=[];
+function button(x,y,z,fn){const m=box(.35,.35,.2,red,x,y,z);buttons.push({m,fn,t:0})}
+for(const z of[0,-22]){const d=solid(2.4,5,.3,steel,0,2.5,z),o={...d,z,open:0};doors.push(o);const f=()=>{o.open=7};for(const s of[-1,1])button(1.7,1,z+s*.35,f)}
+label('Walk in to be chased',0,3.4,.5,S,3);
+let save={coins:50,own:[],hat:null,acc:null};try{Object.assign(save,JSON.parse(localStorage.mc||'{}'))}catch(e){}
+const store=()=>{try{localStorage.mc=JSON.stringify(save)}catch(e){}};
+function item(n){const g=new T.Group();
+if(n=='Top hat'){mesh(new T.CylinderGeometry(.16,.16,.3,20),black,0,.17,0,g);mesh(new T.CylinderGeometry(.27,.27,.03,20),black,0,.02,0,g)}
+if(n=='Crown')for(let i=0;i<7;i++)mesh(new T.ConeGeometry(.06,.2,4),gold,Math.cos(i*.9)*.16,.08,Math.sin(i*.9)*.16,g);
+if(n=='Cap'){mesh(new T.SphereGeometry(.2,16,8,0,7,0,1.57),red,0,0,0,g);box(.22,.03,.18,red,0,.02,.22,g)}
+if(n=='Shades'){for(const s of[-1,1])box(.13,.08,.03,black,s*.09,0,0,g);box(.08,.02,.02,gold,0,.02,0,g)}
+if(n=='Bow tie')for(const s of[-1,1]){const c=mesh(new T.ConeGeometry(.08,.16,4),red,s*.08,0,0,g);c.rotation.z=s*1.57}
+return g}
+const fur=M(0xc7782c,.95),skin=M(0xf0cfa0,.7),doll=new T.Group();doll.position.set(5.5,0,3);doll.rotation.y=-1.2;S.add(doll);
+ball(.4,fur,0,.55,0,doll);ball(.3,fur,0,1.2,0,doll);ball(.2,skin,0,1.15,.18,doll);for(const s of[-1,1]){ball(.14,fur,s*.32,1.3,0,doll);ball(.04,black,s*.08,1.23,.36,doll);box(.14,.75,.14,fur,s*.45,.5,.1,doll).rotation.z=s*.35}
+let worn=[];function dress(){worn.forEach(w=>doll.remove(w));worn=[];for(const[n,y,z]of[[save.hat,1.47,0],[save.acc,save.acc=='Shades'?1.23:.88,.4]])if(n){const w=item(n);w.position.set(0,y,z);doll.add(w);worn.push(w)}}
+dress();label('Your monkey',5.5,2.2,3);
+[['Top hat',40,'hat'],['Cap',20,'hat'],['Crown',150,'hat'],['Shades',30,'acc'],['Bow tie',25,'acc']].forEach(([n,cost,slot],i)=>{const z=2+i*1.6;box(.6,.8,.6,wood,-7,.4,z);const it=item(n);it.position.set(-7,1,z);it.rotation.y=1.57;S.add(it);label(n+' '+cost,-7,1.7,z,S,1.4);
+button(-6.6,.65,z,()=>{if(!save.own.includes(n)){if(save.coins<cost)return say('Not enough coins');save.coins-=cost;save.own.push(n);save[slot]=n}else save[slot]=save[slot]==n?null:n;store();dress()})});
+function monster(color,type,x,speed){const g=new T.Group(),m=M(color,.6);S.add(g);
+box(.8,.9,.5,m,0,1.15,0,g);ball(.34,m,0,1.9,0,g);
+for(const s of[-1,1]){ball(.07,new T.MeshStandardMaterial({color:0,emissive:0xff2200}),s*.13,1.96,.3,g);box(.25,.7,.25,m,s*.22,.35,0,g)}
+const arms=[-1,1].map(s=>{const a=new T.Group();a.position.set(s*.55,1.5,0);g.add(a);box(.2,.8,.2,m,0,-.35,0,a);return a});
+const a=arms[1];
+if(type=='hammer'){box(.08,.08,.9,wood,0,-.75,.4,a);box(.55,.35,.35,steel,0,-.75,.9,a)}
+if(type=='sword'){ball(.13,red,0,-.75,0,a);box(.09,.04,1.1,steel,0,-.77,.55,a);box(.3,.08,.07,gold,0,-.77,.08,a)}
+if(type=='trap')for(let i=0;i<4;i++)mesh(new T.TorusGeometry(.12+i*.07,.012,6,20),steel,0,-.85,.1,a);
+return{g,arm:a,type,speed,home:V(x,0,-40),wind:0,cool:3}}
+const mons=[monster(0xf2f2f2,'hammer',-5,1.9),monster(0x2458d8,'sword',0,2.5),monster(0x2c9a3c,'trap',5,1.7)];mons.forEach(m=>m.g.position.copy(m.home));
+const traps=[];
+function push(p,r){let n=null;for(const b of solids){const c=b.clampPoint(p,V()),d=p.clone().sub(c),l=d.length();if(l>=r)continue;if(l>1e-5)d.divideScalar(l);else{d.set(0,1,0);c.y=b.max.y;p.y=c.y}p.copy(c).addScaledVector(d,r);n=d}return n}
+function sweep(from,to,r){const p=from.clone(),d=to.clone().sub(from),k=Math.ceil(d.length()/r)||1;d.divideScalar(k);for(let i=0;i<k;i++){p.add(d);const n=push(p,r);if(n)return{p,n}}return{p:to.clone(),n:null}}
+const hands=[0,1].map(i=>{const c=R.xr.getController(i),h=new T.Group();rig.add(c);S.add(h);ball(.09,fur,0,0,0,h);for(const x of[-.05,0,.05])ball(.035,skin,x,0,-.09,h);return{c,h,p:V(),n:null}});
+const vel=V(),hist=[];let trapped=0,msg='',mt=0,run=0;
+function say(s){msg=s;mt=3}
+const head=()=>{rig.updateMatrixWorld(true);return (R.xr.isPresenting?R.xr.getCamera():cam).getWorldPosition(V())};
+function respawn(why){rig.position.set(0,R.xr.isPresenting?0:.1,6);vel.set(0,0,0);trapped=0;const h=head();rig.position.x-=h.x;rig.position.z+=6-h.z;hands.forEach(a=>{a.p.copy(head()).y-=.4;a.n=null});mons.forEach(m=>{m.g.position.copy(m.home);m.wind=0});traps.splice(0).forEach(t=>S.remove(t.m));if(why)say(why)}
+function moveBody(d){const h=head(),from=h.clone().setY(h.y-.4),to=from.clone().add(d);let p=from;const k=Math.ceil(d.length()/.15)||1;for(let i=0;i<k;i++){p=p.clone().addScaledVector(d,1/k);const n=push(p,.28);if(n&&n.y>.7)vel.y=Math.max(vel.y,0)}rig.position.add(p.sub(from))}
+function locomote(dt){const sum=V();let n=0;const eye=head();
+for(const a of hands){const t=a.c.getWorldPosition(V());
+if(a.n&&t.clone().sub(a.p).dot(a.n)<.03&&a.p.distanceTo(t)<1){sum.add(a.p).sub(t);n++}
+else{const s=sweep(a.p.distanceTo(t)>1.5?eye:a.p,t,.09);a.p.copy(s.p);a.n=s.n;if(s.n){sum.add(s.p).sub(t);n++}}
+a.h.position.copy(a.p);a.c.getWorldQuaternion(a.h.quaternion)}
+if(trapped>0){vel.set(0,0,0);return}
+if(n){const d=sum.divideScalar(n).clampLength(0,.3);moveBody(d);vel.set(0,0,0);hist.push(d.divideScalar(dt))}
+else{if(hist.length){const v=hist.reduce((s,x)=>s.add(x),V()).divideScalar(hist.length);if(v.length()>.5)vel.copy(v.multiplyScalar(1.15).clampLength(0,6.5));hist.length=0}vel.y-=9.8*dt;moveBody(vel.clone().multiplyScalar(dt))}
+if(hist.length>6)hist.shift()}
+let yaw=0,pitch=0,walk=false,drag=0;const keys={},el=R.domElement;
+addEventListener('keydown',e=>keys[e.code]=1);addEventListener('keyup',e=>keys[e.code]=0);
+el.onpointerdown=e=>{drag=1;walk=e.clientY>innerHeight*.75;const rc=new T.Raycaster();rc.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},cam);const hit=rc.intersectObjects(buttons.map(b=>b.m))[0];if(hit&&hit.distance<6)buttons.find(b=>b.m==hit.object).fn()};
+addEventListener('pointerup',()=>{drag=0;walk=false});addEventListener('pointermove',e=>{if(drag){yaw-=e.movementX*.005;pitch=Math.max(-1.2,Math.min(1.2,pitch-e.movementY*.005))}});
+const vb=document.getElementById('v');vb.onclick=async()=>{try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});await R.xr.setSession(s);cam.position.set(0,0,0);vb.hidden=true;s.onend=()=>{vb.hidden=false};setTimeout(()=>respawn(),300)}catch(e){say('VR is not available here. Open this file in a headset browser over https.')}};
+const clock=new T.Clock(),hud=label('',0,.35,-1.2,cam,1.2);let last='';
+respawn('Push the floor with your hands to move');
+R.setAnimationLoop(()=>{const dt=Math.min(clock.getDelta(),.05),vr=R.xr.isPresenting;
+if(vr)locomote(dt);else{cam.rotation.set(pitch,yaw,0,'YXZ');cam.position.y=1;const f=(keys.KeyW||walk?1:0)-(keys.KeyS||0),s=(keys.KeyD||0)-(keys.KeyA||0);if(trapped<=0){vel.y-=9.8*dt;moveBody(V(s*Math.cos(yaw)-f*Math.sin(yaw),vel.y,-s*Math.sin(yaw)-f*Math.cos(yaw)).multiplyScalar(3*dt))}hands.forEach(a=>a.h.visible=false)}
+if(vr)hands.forEach(a=>a.h.visible=true);
+const me=head(),inArena=me.z<-.3;
+if(trapped>0){let shake=dt;if(vr)hands.forEach(a=>{const q=a.c.position;if(a.q)shake+=q.distanceTo(a.q)*.8;a.q=q.clone()});trapped-=shake}
+if(inArena){run+=dt;if(run>3){run=0;save.coins+=5;store()}}
+for(const d of doors){d.open-=dt;const up=d.open>0;d.m.position.y+=((up?7.4:2.5)-d.m.position.y)*Math.min(1,dt*5);d.b.setFromObject(d.m)}
+for(const b of buttons){b.t-=dt;const near=vr&&hands.some(a=>a.p.distanceTo(b.m.position)<.3);if(near&&b.t<=0)b.fn();if(near)b.t=.4}
+for(const m of mons){const p=m.g.position,target=inArena?me:m.home;let aim=V(target.x,0,target.z);
+if((p.z+22)*(aim.z+22)<0)aim.set(0,0,Math.abs(p.x)<.6?aim.z:p.z>-22?-21:-23);
+const d=aim.sub(V(p.x,0,p.z)),dist=Math.hypot(me.x-p.x,me.z-p.z);
+if(m.wind>0){m.wind-=dt;m.arm.rotation.x=-2.4*Math.min(1,m.wind*2);if(m.wind<=0){m.cool=1.5;if(inArena&&dist<1.7&&me.y<2.8){respawn(m.type=='sword'?'The blue one slashed you':'The white one flattened you');break}}}
+else{if(d.length()>.2){const c=V(p.x,.6,p.z).addScaledVector(d.normalize(),m.speed*dt);push(c,.45);p.set(c.x,0,Math.min(c.z,-1));m.g.rotation.y=Math.atan2(d.x,d.z)}m.arm.rotation.x=Math.sin(performance.now()/150)*.5;m.cool-=dt;
+if(inArena&&m.type!='trap'&&dist<1.5&&m.cool<=0)m.wind=.7;
+if(inArena&&m.type=='trap'&&m.cool<=0&&dist<10){m.cool=5;const t=mesh(new T.TorusGeometry(.7,.07,8,32),new T.MeshStandardMaterial({color:0x44ff66,emissive:0x117722}),me.x,.08,me.z);t.rotation.x=1.57;traps.push({m:t,age:0})}}}
+for(let i=traps.length-1;i>=0;i--){const t=traps[i];t.age+=dt;const q=t.m.position;if(t.age>1.2&&me.y<1.8&&Math.hypot(me.x-q.x,me.z-q.z)<.7){trapped=4;say('Trapped. Shake your arms to break free');t.age=99}if(t.age>12){S.remove(t.m);traps.splice(i,1)}}
+if(me.y<-5)respawn();mt-=dt;const text=mt>0?msg:'Coins '+save.coins;
+document.getElementById('h').textContent=text+(vr?'':' | Drag to look, hold bottom of screen or W to walk, tap red buttons');
+hud.visible=vr;if(text!=last){last=text;const c=hud.material.map.image,g=c.getContext('2d');g.clearRect(0,0,512,128);g.font='bold '+(text.length>24?24:48)+'px system-ui';g.fillText(text,256,80);g.fillStyle='#fff';g.textAlign='center';hud.material.map.needsUpdate=true}
+R.render(S,cam)});
+addEventListener('resize',()=>{if(!R.xr.isPresenting){cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();R.setSize(innerWidth,innerHeight)}});
+</script>
